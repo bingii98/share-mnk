@@ -1,3 +1,4 @@
+import { lookup } from 'dns/promises'
 import Bonjour from 'bonjour-service'
 import type { PeerInfo } from '../../shared/types'
 import { DEFAULT_PORT, MDNS_SERVICE_TYPE } from '../../shared/types'
@@ -32,7 +33,18 @@ export class DiscoveryService {
     const network = getLocalNetworkInfo(port)
     this.localAddresses = network.addresses
 
-    this.bonjour = new Bonjour(undefined, (err) => {
+    appLog('discovery', 'Starting', {
+      addresses: network.addresses,
+      primaryAddress: network.primaryAddress,
+      port
+    })
+
+    const mdnsOptions: Record<string, string | boolean> = { disableIPv6: true }
+    if (network.primaryAddress) {
+      mdnsOptions.interface = network.primaryAddress
+    }
+
+    this.bonjour = new Bonjour(mdnsOptions, (err) => {
       appLog('discovery', 'mDNS error', { error: String(err) })
     })
 
@@ -42,6 +54,7 @@ export class DiscoveryService {
       type: MDNS_SERVICE_TYPE,
       port,
       protocol: 'tcp',
+      disableIPv6: true,
       ...(publishHost ? { host: publishHost } : {}),
       txt: {
         version: '1',
@@ -54,10 +67,11 @@ export class DiscoveryService {
 
     const handleService = (service: BonjourService, source: 'mdns'): void => {
       const peer = this.serviceToPeer(service, source)
-      if (!peer) return
-      if (peer.fingerprint === this.localFingerprint) return
-      this.peers.set(peer.id, peer)
-      this.emitUpdate()
+      if (peer) {
+        this.addPeer(peer)
+        return
+      }
+      void this.resolveAndAddPeer(service, source)
     }
 
     this.browser.on('up', (service) => handleService(service, 'mdns'))
@@ -88,6 +102,63 @@ export class DiscoveryService {
     void this.runScan()
   }
 
+  private addPeer(peer: PeerInfo): void {
+    if (peer.fingerprint === this.localFingerprint) return
+    if (this.localAddresses.includes(peer.host)) return
+    this.peers.set(peer.id, peer)
+    this.emitUpdate()
+  }
+
+  private async resolveAndAddPeer(service: BonjourService, source: 'mdns'): Promise<void> {
+    const host = await this.lookupHost(service)
+    if (!host) {
+      appLog('discovery', 'Could not resolve mDNS host', {
+        name: service.name,
+        host: service.host,
+        addresses: service.addresses
+      })
+      return
+    }
+
+    const displayName =
+      (typeof service.txt?.name === 'string' && service.txt.name) ||
+      service.name.replace(/-[a-f0-9]{6}$/i, '')
+
+    this.addPeer({
+      id: `${host}:${service.port}`,
+      name: displayName,
+      host,
+      port: service.port,
+      fingerprint: typeof service.txt?.fingerprint === 'string' ? service.txt.fingerprint : undefined,
+      source
+    })
+  }
+
+  private async lookupHost(service: BonjourService): Promise<string | null> {
+    const fromPacket = service.addresses?.find((a) => isPrivateIPv4(a))
+    if (fromPacket) return fromPacket
+
+    const normalized = this.normalizeHostToken(service.host ?? '')
+    if (isPrivateIPv4(normalized)) return normalized
+
+    if (!normalized) return null
+
+    const candidates = normalized.includes('.')
+      ? [normalized, `${normalized}.local`]
+      : [`${normalized}.local`, normalized]
+
+    for (const name of candidates) {
+      try {
+        const { address } = await lookup(name, { family: 4 })
+        if (isPrivateIPv4(address)) return address
+      } catch {
+        // try next candidate
+      }
+    }
+
+    return null
+  }
+
   private async runScan(): Promise<void> {
     if (this.scanning || this.localAddresses.length === 0) return
 
@@ -95,7 +166,6 @@ export class DiscoveryService {
     const generation = ++this.scanGeneration
 
     try {
-      // Drop previous scan hits before refreshing.
       for (const [id, peer] of this.peers) {
         if (peer.source === 'scan') this.peers.delete(id)
       }
@@ -105,10 +175,7 @@ export class DiscoveryService {
         DEFAULT_PORT,
         (peer) => {
           if (generation !== this.scanGeneration) return
-          if (this.localAddresses.includes(peer.host)) return
-          if (peer.fingerprint === this.localFingerprint) return
-          this.peers.set(peer.id, peer)
-          this.emitUpdate()
+          this.addPeer(peer)
         },
         () => generation !== this.scanGeneration
       )
@@ -121,7 +188,7 @@ export class DiscoveryService {
   }
 
   private serviceToPeer(service: BonjourService, source: 'mdns'): PeerInfo | null {
-    const host = this.resolveHost(service)
+    const host = this.resolveHostSync(service)
     if (!host || !isPrivateIPv4(host)) return null
 
     const displayName =
@@ -139,16 +206,20 @@ export class DiscoveryService {
   }
 
   private peerId(service: BonjourService): string {
-    const host = this.resolveHost(service) || service.host || ''
+    const host = this.resolveHostSync(service) || this.normalizeHostToken(service.host ?? '')
     return `${host}:${service.port}`
   }
 
-  private resolveHost(service: BonjourService): string {
-    const ipv4 =
-      service.addresses?.find((a) => isPrivateIPv4(a)) ??
-      service.addresses?.find((a) => a.includes('.') && !a.startsWith('127.'))
-    const rawHost = ipv4 ?? service.host ?? ''
-    return rawHost.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\.local\.?$/i, '').trim()
+  private resolveHostSync(service: BonjourService): string {
+    const fromPacket = service.addresses?.find((a) => isPrivateIPv4(a))
+    if (fromPacket) return fromPacket
+
+    const normalized = this.normalizeHostToken(service.host ?? '')
+    return isPrivateIPv4(normalized) ? normalized : ''
+  }
+
+  private normalizeHostToken(raw: string): string {
+    return raw.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\.local\.?$/i, '').trim()
   }
 
   private emitUpdate(): void {

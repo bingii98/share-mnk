@@ -35,3 +35,11 @@
     DetailPrint "Previous uninstall returned $R0 — continuing with upgrade..."
   ${endif}
 !macroend
+
+; Allow LAN discovery and inbound connections after install (Windows Firewall).
+!macro customInstall
+  DetailPrint "Adding Windows Firewall rules for Share MnK..."
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Share MnK (App)" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" profile=private,public enable=yes'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Share MnK (TCP)" dir=in action=allow protocol=TCP localport=24800 profile=private,public enable=yes'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Share MnK (mDNS)" dir=in action=allow protocol=UDP localport=5353 profile=private,public enable=yes'
+!macroend

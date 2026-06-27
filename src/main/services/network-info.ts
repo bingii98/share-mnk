@@ -17,6 +17,15 @@ export function isPrivateIPv4(ip: string): boolean {
   return false
 }
 
+/** Prefer typical home LAN (192.168.x) over virtual/Hyper-V adapters (172.x). */
+function addressPriority(ip: string): number {
+  const parts = ip.split('.').map(Number)
+  if (parts[0] === 192 && parts[1] === 168) return 300
+  if (parts[0] === 10) return 200
+  if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return 100
+  return 0
+}
+
 export function getLocalNetworkInfo(port = DEFAULT_PORT): LocalNetworkInfo {
   const addresses: string[] = []
 
@@ -30,7 +39,7 @@ export function getLocalNetworkInfo(port = DEFAULT_PORT): LocalNetworkInfo {
     }
   }
 
-  const unique = [...new Set(addresses)]
+  const unique = [...new Set(addresses)].sort((a, b) => addressPriority(b) - addressPriority(a))
   return {
     addresses: unique,
     primaryAddress: unique[0],

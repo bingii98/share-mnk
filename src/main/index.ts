@@ -37,6 +37,7 @@ import {
 } from './services/pairing'
 import { debugLog } from './services/debug-log'
 import { appLog, installGlobalErrorHandlers } from './services/app-log'
+import { ensureWindowsFirewallRules } from './services/firewall-windows'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -540,6 +541,8 @@ app.whenReady().then(() => {
   createWindow()
   createTray()
   registerIpc()
+
+  void ensureWindowsFirewallRules(process.execPath)
 
   try {
     startWorkers()
