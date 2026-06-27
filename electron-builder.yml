@@ -36,7 +36,7 @@ win:
     - target: nsis
       arch:
         - x64
-  artifactName: ${productName} Setup ${version} x64.${ext}
+  artifactName: ShareMnK-Setup-${version}-x64.${ext}
   requestedExecutionLevel: asInvoker
   executableName: ShareMnK
 

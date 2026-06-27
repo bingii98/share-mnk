@@ -10,7 +10,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "electron-builder install-app-deps || node -e \"console.warn('Native rebuild skipped — install Visual Studio Build Tools (C++) if input capture fails')\"",
     "rebuild": "electron-rebuild -f -w @nut-tree-fork/nut-js,uiohook-napi",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win --x64",

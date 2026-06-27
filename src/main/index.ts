@@ -15,6 +15,7 @@ import type { AppStatus, LayoutConfig, PeerInfo, SavedConfig } from '../shared/t
 import { DEFAULT_PORT } from '../shared/types'
 import { ClipboardService } from './services/clipboard'
 import { DiscoveryService } from './services/discovery'
+import { getLocalNetworkInfo } from './services/network-info'
 import { getOppositeEdge } from './services/layout-core'
 import {
   buildInputForwardMessage,
@@ -272,7 +273,10 @@ function startWorkers(): void {
   const tls = ensureTlsCredentials()
 
   discoveryService.onPeersUpdate((peers) => {
-    discoveredPeers = peers.filter((p) => p.fingerprint !== localFingerprint)
+    const localIps = new Set(getLocalNetworkInfo(DEFAULT_PORT).addresses)
+    discoveredPeers = peers.filter(
+      (p) => p.fingerprint !== localFingerprint && !localIps.has(p.host)
+    )
     mainWindow?.webContents.send('discovery:peers', discoveredPeers)
   })
 
@@ -438,6 +442,10 @@ function registerIpc(): void {
   ipcMain.handle('app:get-status', () => status)
   ipcMain.handle('app:get-config', () => config)
   ipcMain.handle('app:get-peers', () => discoveredPeers)
+  ipcMain.handle('app:get-network-info', () => getLocalNetworkInfo(DEFAULT_PORT))
+  ipcMain.handle('discovery:rescan', () => {
+    discoveryService?.rescan()
+  })
 
   ipcMain.handle('app:save-config', (_e, partial: Partial<SavedConfig>) => {
     config = { ...config, ...partial }

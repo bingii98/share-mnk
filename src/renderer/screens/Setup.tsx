@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppStatus, PeerInfo, SavedConfig } from '../../shared/types'
+import type { AppStatus, LocalNetworkInfo, PeerInfo, SavedConfig } from '../../shared/types'
 
 interface SetupProps {
   status: AppStatus
@@ -15,11 +15,33 @@ export function Setup({ status, config, peers, onConfigChange, onStatusChange }:
   const [pairCode, setPairCode] = useState('')
   const [permissions, setPermissions] = useState({ accessibility: true, inputMonitoring: true })
   const [platform, setPlatform] = useState('win32')
+  const [networkInfo, setNetworkInfo] = useState<LocalNetworkInfo | null>(null)
+  const [scanning, setScanning] = useState(true)
+  const [copiedIp, setCopiedIp] = useState<string | null>(null)
 
   useEffect(() => {
     window.shareMnK.getPlatform().then(setPlatform)
     window.shareMnK.checkPermissions().then(setPermissions)
+    window.shareMnK.getNetworkInfo().then(setNetworkInfo)
   }, [])
+
+  useEffect(() => {
+    setScanning(peers.length === 0)
+    const timer = setTimeout(() => setScanning(false), 8000)
+    return () => clearTimeout(timer)
+  }, [peers.length])
+
+  const copyIp = async (ip: string): Promise<void> => {
+    await navigator.clipboard.writeText(ip)
+    setCopiedIp(ip)
+    setTimeout(() => setCopiedIp(null), 2000)
+  }
+
+  const rescan = async (): Promise<void> => {
+    setScanning(true)
+    await window.shareMnK.rescanPeers()
+    setTimeout(() => setScanning(false), 6000)
+  }
 
   const saveDeviceName = async (): Promise<void> => {
     const saved = await window.shareMnK.saveConfig({ deviceName })
@@ -91,6 +113,30 @@ export function Setup({ status, config, peers, onConfigChange, onStatusChange }:
         )}
       </section>
 
+      <section className="card highlight">
+        <h2>This machine</h2>
+        {networkInfo && networkInfo.addresses.length > 0 ? (
+          <>
+            <p className="muted">
+              Share this IP with the other computer. Both machines must be on the same LAN. Port{' '}
+              <strong>{networkInfo.port}</strong>.
+            </p>
+            <ul className="local-ip-list">
+              {networkInfo.addresses.map((ip) => (
+                <li key={ip}>
+                  <code className="ip-address">{ip}</code>
+                  <button type="button" className="small" onClick={() => copyIp(ip)}>
+                    {copiedIp === ip ? 'Copied' : 'Copy'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="warn">No LAN address found. Connect to Wi‑Fi or Ethernet, then restart the app.</p>
+        )}
+      </section>
+
       <section className="card">
         <h2>Device name</h2>
         <div className="row">
@@ -104,9 +150,18 @@ export function Setup({ status, config, peers, onConfigChange, onStatusChange }:
       </section>
 
       <section className="card">
-        <h2>Discovered on network (mDNS)</h2>
+        <div className="section-header">
+          <h2>Discovered on network</h2>
+          <button type="button" className="small" onClick={rescan} disabled={scanning}>
+            {scanning ? 'Scanning…' : 'Rescan'}
+          </button>
+        </div>
         {peers.length === 0 ? (
-          <p className="muted">Scanning LAN... Or enter an IP manually below.</p>
+          <p className="muted">
+            {scanning
+              ? 'Scanning LAN (mDNS + port scan)… Enter an IP manually below if nothing appears.'
+              : 'No machines found. Check firewall, same Wi‑Fi/LAN, and that Share MnK is running on the other PC.'}
+          </p>
         ) : (
           <ul className="peer-list">
             {peers.map((peer) => (
@@ -115,6 +170,7 @@ export function Setup({ status, config, peers, onConfigChange, onStatusChange }:
                   <strong>{peer.name}</strong>
                   <span className="muted">
                     {peer.host}:{peer.port}
+                    {peer.source === 'scan' ? ' · detected via LAN scan' : ''}
                   </span>
                 </div>
                 <button

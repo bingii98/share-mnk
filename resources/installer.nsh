@@ -2,23 +2,19 @@
   !include "nsProcess.nsh"
 !endif
 
-; Kill every Share MnK process (main app + Electron utility workers).
+; Kill Share MnK before install/uninstall. Skip during BUILD_UNINSTALLER (electron-builder headless pass).
 !macro killShareMnKProcesses
-  DetailPrint "Stopping Share MnK..."
+  !ifndef BUILD_UNINSTALLER
+    DetailPrint "Stopping Share MnK..."
 
-  nsExec::ExecToLog `"$SYSDIR\cmd.exe" /c taskkill /F /T /IM ShareMnK.exe 2>nul"`
-  nsExec::ExecToLog `"$SYSDIR\cmd.exe" /c taskkill /F /T /IM "Share MnK.exe" 2>nul"`
-  nsExec::ExecToLog `"$SYSDIR\cmd.exe" /c taskkill /F /T /IM ShareMnK.exe /FI "USERNAME eq %USERNAME%" 2>nul"`
-  nsExec::ExecToLog `"$SYSDIR\cmd.exe" /c taskkill /F /T /IM "Share MnK.exe" /FI "USERNAME eq %USERNAME%" 2>nul"`
+    nsExec::ExecToLog `"$SYSDIR\cmd.exe" /c taskkill /F /T /IM ShareMnK.exe 2>nul"`
+    nsExec::ExecToLog `"$SYSDIR\cmd.exe" /c taskkill /F /T /IM "Share MnK.exe" 2>nul"`
 
-  Sleep 3000
+    Sleep 1000
+  !endif
 !macroend
 
 !macro preInit
-  !insertmacro killShareMnKProcesses
-!macroend
-
-!macro customInit
   !insertmacro killShareMnKProcesses
 !macroend
 
@@ -31,13 +27,11 @@
   !insertmacro killShareMnKProcesses
 !macroend
 
-; Old uninstaller (from previous installs) may fail — kill processes and continue.
+; If the old uninstaller fails during upgrade, log and continue — do not wipe $INSTDIR here.
 !macro customUnInstallCheck
   !insertmacro killShareMnKProcesses
 
   ${if} $R0 != 0
-    DetailPrint "Previous uninstall returned $R0 — removing leftover files..."
-    RMDir /r "$INSTDIR"
-    Sleep 1500
+    DetailPrint "Previous uninstall returned $R0 — continuing with upgrade..."
   ${endif}
 !macroend

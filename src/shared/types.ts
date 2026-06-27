@@ -40,12 +40,19 @@ export interface LayoutConfig {
   localScreenId: string
 }
 
+export interface LocalNetworkInfo {
+  addresses: string[]
+  primaryAddress?: string
+  port: number
+}
+
 export interface PeerInfo {
   id: string
   name: string
   host: string
   port: number
   fingerprint?: string
+  source?: 'mdns' | 'scan'
 }
 
 export type ConnectionState =

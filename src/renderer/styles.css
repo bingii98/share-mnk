@@ -393,6 +393,49 @@ button:disabled {
   font-size: 0.875rem;
 }
 
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.section-header h2 {
+  margin: 0;
+}
+
+.local-ip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.local-ip-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.ip-address {
+  font-family: 'Consolas', 'SF Mono', monospace;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+}
+
+button.small {
+  padding: 7px 12px;
+  font-size: 0.8125rem;
+}
+
 /* Pair code */
 
 .pair-code {

@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppStatus, LayoutConfig, PeerInfo, SavedConfig } from '../shared/types'
+import type { AppStatus, LayoutConfig, LocalNetworkInfo, PeerInfo, SavedConfig } from '../shared/types'
 
 const api = {
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke('app:get-status'),
   getPlatform: (): Promise<string> => ipcRenderer.invoke('app:get-platform'),
   getConfig: (): Promise<SavedConfig> => ipcRenderer.invoke('app:get-config'),
   getPeers: (): Promise<PeerInfo[]> => ipcRenderer.invoke('app:get-peers'),
+  getNetworkInfo: (): Promise<LocalNetworkInfo> => ipcRenderer.invoke('app:get-network-info'),
+  rescanPeers: (): Promise<void> => ipcRenderer.invoke('discovery:rescan'),
   saveConfig: (partial: Partial<SavedConfig>): Promise<SavedConfig> =>
     ipcRenderer.invoke('app:save-config', partial),
   saveLayout: (layout: LayoutConfig): Promise<LayoutConfig> =>

@@ -30,7 +30,7 @@ npm run dist:mac   # macOS .dmg
 npm run dist:win   # Windows x64 installer (.exe)
 ```
 
-**Windows:** Use the **x64** installer (`Share MnK Setup 1.0.0 x64.exe`). Before installing or updating:
+**Windows:** Use the **x64** installer (`ShareMnK-Setup-1.0.0-x64.exe`). Before installing or updating:
 
 1. Close Share MnK (check Task Manager for `ShareMnK.exe` or `Share MnK.exe`)
 2. Or run `scripts/kill-before-install.bat` as a workaround
