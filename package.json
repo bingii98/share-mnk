@@ -1,0 +1,41 @@
+{
+  "name": "share-mnk",
+  "version": "1.0.0",
+  "description": "Share mouse and keyboard between macOS and Windows",
+  "main": "./out/main/index.js",
+  "author": "Share MnK",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron-vite dev",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "postinstall": "electron-builder install-app-deps",
+    "rebuild": "electron-rebuild -f -w @nut-tree-fork/nut-js,uiohook-napi",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:win:arm64": "npm run build && electron-builder --win --arm64",
+    "dist": "npm run build && electron-builder --mac --win",
+    "debug:connect": "node scripts/debug-connect.mjs"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.2",
+    "@nut-tree-fork/nut-js": "^4.2.6",
+    "bonjour-service": "^1.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "selfsigned": "^2.4.1",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "electron-rebuild": "^3.2.9",
+    "electron-vite": "^2.3.0",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11"
+  }
+}

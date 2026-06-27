@@ -1,0 +1,51 @@
+appId: com.sharemnk.app
+productName: Share MnK
+copyright: Copyright © 2026 Share MnK
+
+directories:
+  output: dist
+  buildResources: resources
+
+files:
+  - out/**/*
+  - package.json
+
+# Native addons must stay outside asar so Node can load .node / .dll files.
+asarUnpack:
+  - "**/*.node"
+  - "**/*.dll"
+  - node_modules/uiohook-napi/**/*
+  - node_modules/@nut-tree-fork/**/*
+
+# Use prebuilt binaries when cross-compiling (e.g. macOS → Windows x64).
+npmRebuild: false
+
+mac:
+  category: public.app-category.utilities
+  target:
+    - dmg
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
+  hardenedRuntime: true
+  extendInfo:
+    NSAccessibilityUsageDescription: Share MnK needs Accessibility access to share your mouse and keyboard with another computer.
+    NSInputMonitoringUsageDescription: Share MnK needs Input Monitoring to capture keyboard events for sharing.
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName} Setup ${version} x64.${ext}
+  requestedExecutionLevel: asInvoker
+  executableName: ShareMnK
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Share MnK
+  include: installer.nsh
+
+extraMetadata:
+  main: out/main/index.js

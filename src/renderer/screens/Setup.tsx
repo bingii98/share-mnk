@@ -1,0 +1,226 @@
+import { useEffect, useState } from 'react'
+import type { AppStatus, PeerInfo, SavedConfig } from '../../shared/types'
+
+interface SetupProps {
+  status: AppStatus
+  config: SavedConfig
+  peers: PeerInfo[]
+  onConfigChange: (config: SavedConfig) => void
+  onStatusChange: (status: AppStatus) => void
+}
+
+export function Setup({ status, config, peers, onConfigChange, onStatusChange }: SetupProps) {
+  const [deviceName, setDeviceName] = useState(config.deviceName)
+  const [manualHost, setManualHost] = useState('')
+  const [pairCode, setPairCode] = useState('')
+  const [permissions, setPermissions] = useState({ accessibility: true, inputMonitoring: true })
+  const [platform, setPlatform] = useState('win32')
+
+  useEffect(() => {
+    window.shareMnK.getPlatform().then(setPlatform)
+    window.shareMnK.checkPermissions().then(setPermissions)
+  }, [])
+
+  const saveDeviceName = async (): Promise<void> => {
+    const saved = await window.shareMnK.saveConfig({ deviceName })
+    onConfigChange(saved)
+  }
+
+  const [connectError, setConnectError] = useState<string | null>(null)
+  const [isConnecting, setIsConnecting] = useState(false)
+
+  useEffect(() => {
+    setConnectError(status.error ?? null)
+    if (status.connectionState !== 'connecting') {
+      setIsConnecting(false)
+    }
+  }, [status.connectionState, status.error])
+
+  const connectTo = async (host: string, port?: number): Promise<void> => {
+    const cleanHost = host.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+    if (!cleanHost) {
+      setConnectError('Please enter an IP address or hostname')
+      return
+    }
+
+    setConnectError(null)
+    setIsConnecting(true)
+    try {
+      const nextStatus = await window.shareMnK.connect(cleanHost, port)
+      if (nextStatus) {
+        onStatusChange(nextStatus)
+        setConnectError(nextStatus.error ?? null)
+      }
+    } catch (err) {
+      setConnectError(String(err))
+    } finally {
+      setIsConnecting(false)
+    }
+  }
+
+  const submitPair = async (): Promise<void> => {
+    await window.shareMnK.pair(pairCode)
+    setPairCode('')
+  }
+
+  return (
+    <div className="setup">
+      <section className="card">
+        <h2>Permissions (macOS)</h2>
+        {platform === 'darwin' ? (
+          <div className="permission-box">
+            <p>
+              This app requires <strong>Accessibility</strong> and{' '}
+              <strong>Input Monitoring</strong> permissions to capture system-wide mouse and
+              keyboard events.
+            </p>
+            <ol>
+              <li>Open System Settings → Privacy & Security</li>
+              <li>Enable Share MnK in Accessibility and Input Monitoring</li>
+              <li>Restart the app if needed</li>
+            </ol>
+            <button onClick={() => window.shareMnK.requestAccessibility()}>
+              Open Accessibility settings
+            </button>
+            {!permissions.accessibility && (
+              <p className="warn">Accessibility permission not granted.</p>
+            )}
+          </div>
+        ) : (
+          <p className="ok">Permissions are ready on Windows.</p>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Device name</h2>
+        <div className="row">
+          <input
+            value={deviceName}
+            onChange={(e) => setDeviceName(e.target.value)}
+            placeholder="Your machine name"
+          />
+          <button onClick={saveDeviceName}>Save</button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Discovered on network (mDNS)</h2>
+        {peers.length === 0 ? (
+          <p className="muted">Scanning LAN... Or enter an IP manually below.</p>
+        ) : (
+          <ul className="peer-list">
+            {peers.map((peer) => (
+              <li key={peer.id}>
+                <div>
+                  <strong>{peer.name}</strong>
+                  <span className="muted">
+                    {peer.host}:{peer.port}
+                  </span>
+                </div>
+                <button
+                  className="primary"
+                  disabled={isConnecting || status.connectionState === 'connecting'}
+                  onClick={() => connectTo(peer.host, peer.port)}
+                >
+                  {isConnecting ? 'Connecting...' : 'Connect'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Manual connection</h2>
+        <div className="row">
+          <input
+            value={manualHost}
+            onChange={(e) => setManualHost(e.target.value)}
+            placeholder="192.168.1.100"
+          />
+          <button
+            className="primary"
+            disabled={!manualHost || isConnecting || status.connectionState === 'connecting'}
+            onClick={() => connectTo(manualHost.trim())}
+          >
+            {isConnecting ? 'Connecting...' : 'Connect'}
+          </button>
+        </div>
+      </section>
+
+      {status.connectionState === 'connecting' && (
+        <section className="card highlight">
+          <h2>Connecting...</h2>
+          <p className="muted">
+            Attempting to connect to <strong>{status.remotePeer?.host}</strong>. Make sure Share MnK
+            is running on the target machine.
+          </p>
+        </section>
+      )}
+
+      {(connectError || status.error) && status.connectionState !== 'connected' && (
+        <section className="card error">
+          <p>{connectError ?? status.error}</p>
+        </section>
+      )}
+
+      {status.connectionState === 'pairing' && (
+        <section className="card highlight">
+          {status.pairingCode ? (
+            <>
+              <h2>Pairing code (host)</h2>
+              <p className="pair-code">{status.pairingCode}</p>
+              <p className="muted">Enter this code on the machine connecting to you.</p>
+            </>
+          ) : (
+            <>
+              <h2>Enter pairing code</h2>
+              <p className="muted">
+                Look for the 6-digit code shown on the <strong>target machine</strong> (the one you
+                are connecting to).
+              </p>
+              <div className="row">
+                <input
+                  value={pairCode}
+                  onChange={(e) => setPairCode(e.target.value)}
+                  placeholder="6 digits"
+                  maxLength={6}
+                />
+                <button className="primary" onClick={submitPair} disabled={pairCode.length !== 6}>
+                  Confirm
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {status.connectionState === 'connected' && (
+        <section className="card">
+          <h2>Connected</h2>
+          <p>
+            Connected to <strong>{status.remotePeer?.name}</strong>. Move the mouse across a screen
+            edge to switch to the other machine.
+          </p>
+          <button className="danger" onClick={() => window.shareMnK.disconnect()}>
+            Disconnect
+          </button>
+        </section>
+      )}
+
+      {status.error && status.connectionState === 'connected' && (
+        <section className="card error">
+          <p>{status.error}</p>
+        </section>
+      )}
+
+      <section className="card note">
+        <h2>Note</h2>
+        <p>
+          In remote mode, mouse and keyboard events may still affect apps on the server machine
+          (listen-only). Use the emergency shortcut to return to the local machine if needed.
+        </p>
+      </section>
+    </div>
+  )
+}
