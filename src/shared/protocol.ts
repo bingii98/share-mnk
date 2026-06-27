@@ -8,6 +8,7 @@ export enum MessageType {
   LAYOUT_SYNC = 7,
   MOUSE_MOVE = 10,
   MOUSE_BTN = 11,
+  MOUSE_ABS = 18,
   KEY_DOWN = 12,
   KEY_UP = 13,
   CLIPBOARD = 14,
@@ -63,6 +64,13 @@ export interface MouseMovePayload {
   dy: number
 }
 
+export interface MouseAbsPayload {
+  relX: number
+  relY: number
+  targetW: number
+  targetH: number
+}
+
 export interface MouseBtnPayload {
   button: number
   down: boolean
@@ -82,6 +90,11 @@ export interface ClipboardPayload {
 export interface FocusSwitchPayload {
   focus: 'local' | 'remote'
   targetScreenId: string
+  /** Cursor position relative to the target screen's top-left (portable across peers). */
+  cursorRelX?: number
+  cursorRelY?: number
+  targetW?: number
+  targetH?: number
 }
 
 export type MessagePayload =

@@ -23,6 +23,9 @@ export function Setup({ status, config, peers, onConfigChange, onStatusChange }:
     window.shareMnK.getPlatform().then(setPlatform)
     window.shareMnK.checkPermissions().then(setPermissions)
     window.shareMnK.getNetworkInfo().then(setNetworkInfo)
+
+    const unsubPermissions = window.shareMnK.onPermissionsUpdate(setPermissions)
+    return () => unsubPermissions()
   }, [])
 
   useEffect(() => {
@@ -85,33 +88,56 @@ export function Setup({ status, config, peers, onConfigChange, onStatusChange }:
     setPairCode('')
   }
 
+  const permissionsReady = permissions.accessibility && permissions.inputMonitoring
+
   return (
     <div className="setup">
-      <section className="card">
-        <h2>Permissions (macOS)</h2>
-        {platform === 'darwin' ? (
+      {platform === 'darwin' && !permissionsReady && (
+        <section className="card">
+          <h2>Permissions (macOS)</h2>
           <div className="permission-box">
             <p>
-              This app requires <strong>Accessibility</strong> and{' '}
-              <strong>Input Monitoring</strong> permissions to capture system-wide mouse and
-              keyboard events.
+              Grant both permissions once for <strong>Share MnK</strong> (not Share MnK Helper).
+              The app will not re-prompt after they are enabled.
             </p>
-            <ol>
-              <li>Open System Settings → Privacy & Security</li>
-              <li>Enable Share MnK in Accessibility and Input Monitoring</li>
-              <li>Restart the app if needed</li>
-            </ol>
-            <button onClick={() => window.shareMnK.requestAccessibility()}>
-              Open Accessibility settings
-            </button>
-            {!permissions.accessibility && (
-              <p className="warn">Accessibility permission not granted.</p>
-            )}
+            <ul className="permission-status">
+              <li className={permissions.accessibility ? 'ok' : 'warn'}>
+                Accessibility {permissions.accessibility ? '✓' : '— required'}
+              </li>
+              <li className={permissions.inputMonitoring ? 'ok' : 'warn'}>
+                Input Monitoring {permissions.inputMonitoring ? '✓' : '— required'}
+              </li>
+            </ul>
+            <div className="row permission-actions">
+              {!permissions.accessibility && (
+                <button type="button" onClick={() => window.shareMnK.requestAccessibility()}>
+                  Open Accessibility settings
+                </button>
+              )}
+              {!permissions.inputMonitoring && (
+                <button type="button" onClick={() => window.shareMnK.requestInputMonitoring()}>
+                  Open Input Monitoring settings
+                </button>
+              )}
+              <button type="button" className="small" onClick={() => window.shareMnK.checkPermissions().then(setPermissions)}>
+                Refresh status
+              </button>
+            </div>
           </div>
-        ) : (
+        </section>
+      )}
+
+      {platform === 'darwin' && permissionsReady && (
+        <section className="card">
+          <p className="ok">macOS permissions are ready.</p>
+        </section>
+      )}
+
+      {platform !== 'darwin' && (
+        <section className="card">
           <p className="ok">Permissions are ready on Windows.</p>
-        )}
-      </section>
+        </section>
+      )}
 
       <section className="card highlight">
         <h2>This machine</h2>

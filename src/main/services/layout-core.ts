@@ -1,5 +1,8 @@
 import type { LayoutConfig, ScreenConfig, ScreenEdge } from '../../shared/types'
 import { EDGE_THRESHOLD_PX } from '../../shared/types'
+import { autoLinkAdjacentScreens, placeRemoteCluster } from '../../shared/layout-smart'
+
+export { autoLinkAdjacentScreens, placeRemoteCluster, clusterBounds } from '../../shared/layout-smart'
 
 export function mergeRemoteScreens(
   layout: LayoutConfig,
@@ -10,43 +13,12 @@ export function mergeRemoteScreens(
   const remote = remoteScreens.map((s) => ({
     ...s,
     host: remoteHost,
-    isLocal: false
+    isLocal: false as const
   }))
 
-  const screens = [...localScreens, ...remote]
+  const screens = placeRemoteCluster(localScreens, remote)
   autoLinkAdjacentScreens(screens)
   return { ...layout, screens }
-}
-
-export function autoLinkAdjacentScreens(screens: ScreenConfig[]): void {
-  for (const a of screens) {
-    a.links = {}
-    for (const b of screens) {
-      if (a.id === b.id) continue
-
-      const aRight = a.bounds.x + a.bounds.w
-      const bRight = b.bounds.x + b.bounds.w
-      const aBottom = a.bounds.y + a.bounds.h
-      const bBottom = b.bounds.y + b.bounds.h
-
-      if (Math.abs(aRight - b.bounds.x) <= 5 && rangesOverlap(a.bounds.y, aBottom, b.bounds.y, bBottom)) {
-        a.links.right = b.id
-      }
-      if (Math.abs(bRight - a.bounds.x) <= 5 && rangesOverlap(a.bounds.y, aBottom, b.bounds.y, bBottom)) {
-        a.links.left = b.id
-      }
-      if (Math.abs(aBottom - b.bounds.y) <= 5 && rangesOverlap(a.bounds.x, aRight, b.bounds.x, bRight)) {
-        a.links.bottom = b.id
-      }
-      if (Math.abs(bBottom - a.bounds.y) <= 5 && rangesOverlap(a.bounds.x, aRight, b.bounds.x, bRight)) {
-        a.links.top = b.id
-      }
-    }
-  }
-}
-
-function rangesOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
-  return aStart < bEnd && bStart < aEnd
 }
 
 export function getScreenById(layout: LayoutConfig, id: string): ScreenConfig | undefined {
@@ -55,6 +27,22 @@ export function getScreenById(layout: LayoutConfig, id: string): ScreenConfig | 
 
 export function getLocalScreen(layout: LayoutConfig): ScreenConfig | undefined {
   return getScreenById(layout, layout.localScreenId)
+}
+
+/** Which local monitor contains the given global point (from uIOhook). */
+export function findLocalScreenAt(
+  layout: LayoutConfig,
+  x: number,
+  y: number
+): ScreenConfig | undefined {
+  return layout.screens.find(
+    (s) =>
+      s.isLocal &&
+      x >= s.bounds.x &&
+      x < s.bounds.x + s.bounds.w &&
+      y >= s.bounds.y &&
+      y < s.bounds.y + s.bounds.h
+  )
 }
 
 export function detectEdgeHit(

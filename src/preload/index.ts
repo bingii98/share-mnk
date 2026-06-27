@@ -13,9 +13,20 @@ const api = {
   saveLayout: (layout: LayoutConfig): Promise<LayoutConfig> =>
     ipcRenderer.invoke('app:save-layout', layout),
   resetLayout: (): Promise<LayoutConfig> => ipcRenderer.invoke('layout:reset'),
+  syncLocalLayout: (): Promise<LayoutConfig> => ipcRenderer.invoke('layout:sync-local'),
   checkPermissions: (): Promise<{ accessibility: boolean; inputMonitoring: boolean }> =>
     ipcRenderer.invoke('permissions:check'),
   requestAccessibility: (): Promise<boolean> => ipcRenderer.invoke('permissions:request-accessibility'),
+  requestInputMonitoring: (): Promise<boolean> =>
+    ipcRenderer.invoke('permissions:request-input-monitoring'),
+  onPermissionsUpdate: (
+    callback: (permissions: { accessibility: boolean; inputMonitoring: boolean }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, permissions: { accessibility: boolean; inputMonitoring: boolean }) =>
+      callback(permissions)
+    ipcRenderer.on('permissions:update', handler)
+    return () => ipcRenderer.removeListener('permissions:update', handler)
+  },
   connect: (host: string, port?: number): Promise<AppStatus> =>
     ipcRenderer.invoke('network:connect', host, port),
   pair: (code: string): Promise<void> => ipcRenderer.invoke('network:pair', code),

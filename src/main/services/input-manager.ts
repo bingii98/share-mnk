@@ -1,32 +1,33 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
 import { MessageType, type ProtocolMessage } from '../../shared/protocol'
 import type { LayoutConfig } from '../../shared/types'
+import {
+  createInputEngine,
+  type InputEngineCommand,
+  type InputEngineEvent,
+  type InputEventPayload
+} from './input-engine'
 
-type InputWorkerEvent =
-  | { type: 'ready' }
-  | { type: 'error'; message: string }
-  | { type: 'input'; event: InputEventPayload }
-  | { type: 'edge-hit'; edge: string; targetScreenId: string; x: number; y: number }
-  | { type: 'remote-edge-hit'; edge: string; targetScreenId: string }
-  | { type: 'focus-changed'; focus: 'local' | 'remote' }
+export type { InputEventPayload }
 
-interface InputEventPayload {
-  kind: 'mouse-move' | 'mouse-btn' | 'key-down' | 'key-up'
-  dx?: number
-  dy?: number
-  button?: number
-  down?: boolean
-  hid?: number
-  modifiers?: number
+export interface KvmSwitchPayload {
+  targetScreenId: string
+  isLocal: boolean
+  relX: number
+  relY: number
+  targetW: number
+  targetH: number
 }
 
 export class InputManager {
   private process: UtilityProcess | null = null
+  private engine: ReturnType<typeof createInputEngine> | null = null
+  private readonly inProcess = process.platform === 'darwin'
   private workerReady = false
   private pendingCommands: Array<() => void> = []
   private onForwardInput?: (event: InputEventPayload) => void
-  private onEdgeHit?: (edge: string, targetScreenId: string, x: number, y: number) => void
-  private onRemoteEdgeHit?: (edge: string, targetScreenId: string) => void
+  private onKvmSwitch?: (payload: KvmSwitchPayload) => void
+  private onKvmMove?: (payload: Omit<KvmSwitchPayload, 'targetScreenId' | 'isLocal'>) => void
   private onFocusChanged?: (focus: 'local' | 'remote') => void
   private onError?: (message: string) => void
 
@@ -36,48 +37,32 @@ export class InputManager {
     layout: LayoutConfig,
     callbacks: {
       onForwardInput?: (event: InputEventPayload) => void
-      onEdgeHit?: (edge: string, targetScreenId: string, x: number, y: number) => void
-      onRemoteEdgeHit?: (edge: string, targetScreenId: string) => void
+      onKvmSwitch?: (payload: KvmSwitchPayload) => void
+      onKvmMove?: (payload: Omit<KvmSwitchPayload, 'targetScreenId' | 'isLocal'>) => void
       onFocusChanged?: (focus: 'local' | 'remote') => void
       onError?: (message: string) => void
     }
   ): void {
     this.onForwardInput = callbacks.onForwardInput
-    this.onEdgeHit = callbacks.onEdgeHit
-    this.onRemoteEdgeHit = callbacks.onRemoteEdgeHit
+    this.onKvmSwitch = callbacks.onKvmSwitch
+    this.onKvmMove = callbacks.onKvmMove
     this.onFocusChanged = callbacks.onFocusChanged
     this.onError = callbacks.onError
     this.workerReady = false
     this.pendingCommands = []
 
+    if (this.inProcess) {
+      this.engine = createInputEngine((event) => this.handleWorkerEvent(event))
+      void this.engine.handleCommand({ type: 'init', platform, layout })
+      return
+    }
+
     this.process = utilityProcess.fork(workerPath, [], {
       serviceName: 'sharemnk-input'
     })
 
-    this.process.on('message', (event: InputWorkerEvent) => {
-      if (event.type === 'ready') {
-        this.workerReady = true
-        this.flushPending()
-        return
-      }
-
-      switch (event.type) {
-        case 'input':
-          this.onForwardInput?.(event.event)
-          break
-        case 'edge-hit':
-          this.onEdgeHit?.(event.edge, event.targetScreenId, event.x, event.y)
-          break
-        case 'remote-edge-hit':
-          this.onRemoteEdgeHit?.(event.edge, event.targetScreenId)
-          break
-        case 'focus-changed':
-          this.onFocusChanged?.(event.focus)
-          break
-        case 'error':
-          this.onError?.(event.message)
-          break
-      }
+    this.process.on('message', (event: InputEngineEvent) => {
+      this.handleWorkerEvent(event)
     })
 
     const postInit = (): void => {
@@ -87,6 +72,44 @@ export class InputManager {
     this.process.on('spawn', postInit)
     if (this.process.pid) {
       postInit()
+    }
+  }
+
+  private handleWorkerEvent(event: InputEngineEvent): void {
+    if (event.type === 'ready') {
+      this.workerReady = true
+      this.flushPending()
+      return
+    }
+
+    switch (event.type) {
+      case 'input':
+        this.onForwardInput?.(event.event)
+        break
+      case 'kvm-switch':
+        this.onKvmSwitch?.({
+          targetScreenId: event.targetScreenId,
+          isLocal: event.isLocal,
+          relX: event.relX,
+          relY: event.relY,
+          targetW: event.targetW,
+          targetH: event.targetH
+        })
+        break
+      case 'kvm-move':
+        this.onKvmMove?.({
+          relX: event.relX,
+          relY: event.relY,
+          targetW: event.targetW,
+          targetH: event.targetH
+        })
+        break
+      case 'focus-changed':
+        this.onFocusChanged?.(event.focus)
+        break
+      case 'error':
+        this.onError?.(event.message)
+        break
     }
   }
 
@@ -100,67 +123,73 @@ export class InputManager {
     this.pendingCommands = []
   }
 
-  private post(message: unknown): void {
+  private dispatch(message: InputEngineCommand): void {
+    if (this.engine) {
+      void this.engine.handleCommand(message)
+      return
+    }
     this.enqueue(() => this.process?.postMessage(message))
   }
 
   startCapture(): void {
-    this.post({ type: 'start-capture' })
+    this.dispatch({ type: 'start-capture' })
   }
 
   stopCapture(): void {
-    this.post({ type: 'stop-capture' })
+    this.dispatch({ type: 'stop-capture' })
   }
 
   setFocusLocal(): void {
-    this.post({ type: 'set-focus', focus: 'local' })
+    this.dispatch({ type: 'set-focus', focus: 'local' })
   }
 
-  setFocusRemote(remoteScreenId: string, entryEdge: string): void {
-    this.post({
-      type: 'set-focus',
-      focus: 'remote',
-      remoteScreenId,
-      entryEdge
-    })
+  injectMouseAbsolute(x: number, y: number): void {
+    this.dispatch({ type: 'inject-mouse-abs', x, y })
   }
 
   updateLayout(layout: LayoutConfig): void {
-    this.post({ type: 'update-layout', layout })
+    this.dispatch({ type: 'update-layout', layout })
   }
 
   handleNetworkMessage(message: ProtocolMessage): void {
     switch (message.type) {
       case MessageType.MOUSE_MOVE: {
         const { dx, dy } = message.payload as { dx: number; dy: number }
-        this.post({ type: 'inject-mouse-move', dx, dy })
+        this.dispatch({ type: 'inject-mouse-move', dx, dy })
         break
       }
       case MessageType.MOUSE_BTN: {
         const { button, down } = message.payload as { button: number; down: boolean }
-        this.post({ type: 'inject-mouse-btn', button, down })
+        this.dispatch({ type: 'inject-mouse-btn', button, down })
         break
       }
       case MessageType.KEY_DOWN: {
         const { hid, modifiers } = message.payload as { hid: number; modifiers: number }
-        this.post({ type: 'inject-key', hid, modifiers, down: true })
+        this.dispatch({ type: 'inject-key', hid, modifiers, down: true })
         break
       }
       case MessageType.KEY_UP: {
         const { hid, modifiers } = message.payload as { hid: number; modifiers: number }
-        this.post({ type: 'inject-key', hid, modifiers, down: false })
+        this.dispatch({ type: 'inject-key', hid, modifiers, down: false })
         break
       }
     }
   }
 
   flushModifiers(): void {
-    this.post({ type: 'flush-modifiers' })
+    this.dispatch({ type: 'flush-modifiers' })
   }
 
   shutdown(): void {
     this.workerReady = false
     this.pendingCommands = []
+
+    if (this.engine) {
+      this.engine.shutdown()
+      this.engine = null
+      return
+    }
+
     const proc = this.process
     this.process = null
     if (proc) {
@@ -198,4 +227,11 @@ export function buildInputForwardMessage(event: InputEventPayload): ProtocolMess
   }
 }
 
-export type { InputEventPayload }
+export function buildMouseAbsMessage(payload: {
+  relX: number
+  relY: number
+  targetW: number
+  targetH: number
+}): ProtocolMessage {
+  return { type: MessageType.MOUSE_ABS, payload }
+}

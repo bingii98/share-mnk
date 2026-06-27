@@ -554,6 +554,79 @@ button.small {
 
 /* Layout editor */
 
+.layout-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.layout-summary .muted {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
+}
+
+.layout-stats {
+  display: flex;
+  gap: 8px;
+}
+
+.stat-pill {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.stat-pill.local {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.stat-pill.remote {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+}
+
+.layout-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.layout-hint {
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+}
+
+.layout-feedback {
+  margin: 10px 0 0;
+  font-size: 0.8125rem;
+  color: rgba(245, 200, 66, 0.95);
+}
+
+.layout-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.toolbar-label {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  margin-right: 4px;
+}
+
 .layout-canvas {
   position: relative;
   background: rgba(0, 0, 0, 0.25);
@@ -561,6 +634,35 @@ button.small {
   border-radius: var(--radius-lg);
   margin: 14px 0 6px;
   overflow: hidden;
+  max-width: 100%;
+}
+
+.layout-canvas.dragging-cluster {
+  cursor: grabbing;
+}
+
+.remote-drag-handle {
+  position: absolute;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: rgba(245, 200, 66, 0.95);
+  background: rgba(245, 200, 66, 0.12);
+  border: 1px dashed rgba(245, 200, 66, 0.45);
+  border-radius: 6px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  z-index: 5;
+}
+
+.remote-drag-handle:active {
+  cursor: grabbing;
 }
 
 .screen-block {
@@ -582,11 +684,22 @@ button.small {
 .screen-block.local {
   border-color: rgba(255, 255, 255, 0.3);
   background: rgba(255, 255, 255, 0.1);
+  cursor: default;
+}
+
+.screen-block.local.locked {
+  opacity: 0.92;
 }
 
 .screen-block.remote {
   border-color: rgba(255, 255, 255, 0.15);
   background: rgba(255, 255, 255, 0.04);
+  cursor: default;
+  pointer-events: none;
+}
+
+.screen-block.remote.cluster-active {
+  border-color: rgba(245, 200, 66, 0.35);
 }
 
 .screen-block.dragging {
@@ -605,6 +718,64 @@ button.small {
 .screen-size {
   font-size: 0.8125rem;
   color: var(--muted);
+}
+
+.screen-pos {
+  font-size: 0.75rem;
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+.screen-badge {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+}
+
+.screen-badge.remote {
+  background: rgba(245, 200, 66, 0.15);
+  color: rgba(245, 200, 66, 0.95);
+}
+
+.edge-indicator {
+  position: absolute;
+  background: rgba(120, 220, 140, 0.85);
+  pointer-events: none;
+}
+
+.edge-indicator.left,
+.edge-indicator.right {
+  top: 12%;
+  bottom: 12%;
+  width: 3px;
+}
+
+.edge-indicator.left {
+  left: -1px;
+}
+
+.edge-indicator.right {
+  right: -1px;
+}
+
+.edge-indicator.top,
+.edge-indicator.bottom {
+  left: 12%;
+  right: 12%;
+  height: 3px;
+}
+
+.edge-indicator.top {
+  top: -1px;
+}
+
+.edge-indicator.bottom {
+  bottom: -1px;
 }
 
 .links-preview ul {
@@ -627,6 +798,34 @@ button.small {
 .links-preview strong {
   color: var(--text);
   font-weight: 600;
+}
+
+.permission-box p {
+  font-size: 0.9375rem;
+}
+
+.permission-status {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+.permission-status li {
+  font-size: 0.9375rem;
+  padding: 6px 0;
+}
+
+.permission-status li.ok {
+  color: rgba(120, 220, 140, 0.95);
+}
+
+.permission-status li.warn {
+  color: rgba(245, 200, 66, 0.95);
+}
+
+.permission-actions {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .permission-box ol {

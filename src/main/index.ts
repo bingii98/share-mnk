@@ -6,7 +6,6 @@ import {
   Tray,
   Menu,
   nativeImage,
-  systemPreferences,
   screen
 } from 'electron'
 import { join } from 'path'
@@ -16,17 +15,19 @@ import { DEFAULT_PORT } from '../shared/types'
 import { ClipboardService } from './services/clipboard'
 import { DiscoveryService } from './services/discovery'
 import { getLocalNetworkInfo } from './services/network-info'
-import { getOppositeEdge } from './services/layout-core'
 import {
   buildInputForwardMessage,
+  buildMouseAbsMessage,
   InputManager
 } from './services/input-manager'
 import {
+  buildLocalScreens,
   createDefaultLayout,
   getScreenById,
   layoutToSyncPayload,
-  mergeRemoteScreens,
-  autoLinkAdjacentScreens
+  autoLinkAdjacentScreens,
+  refreshLocalScreens,
+  smartMergeRemoteScreens
 } from './services/layout'
 import { NetworkManager } from './services/network-manager'
 import {
@@ -38,6 +39,12 @@ import {
 import { debugLog } from './services/debug-log'
 import { appLog, installGlobalErrorHandlers } from './services/app-log'
 import { ensureWindowsFirewallRules } from './services/firewall-windows'
+import {
+  checkMacPermissions,
+  macPermissionsReady,
+  openAccessibilitySettings,
+  openInputMonitoringSettings
+} from './services/permissions'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -104,7 +111,11 @@ function handlePeerConnected(peerName: string, fingerprint?: string, host = '', 
     pairingCode: undefined
   })
   syncLayoutToPeer()
-  inputManager?.startCapture()
+  if (macPermissionsReady()) {
+    inputManager?.startCapture()
+  } else {
+    mainWindow?.webContents.send('permissions:update', checkMacPermissions())
+  }
   clipboardService?.attach(networkManager!, () => {
     setStatus({ clipboardSynced: true })
     setTimeout(() => setStatus({ clipboardSynced: false }), 2000)
@@ -113,12 +124,18 @@ function handlePeerConnected(peerName: string, fingerprint?: string, host = '', 
 }
 
 function handlePeerDisconnected(): void {
+  inputManager?.stopCapture()
   inputManager?.setFocusLocal()
   inputManager?.flushModifiers()
   clipboardService?.detach()
 
   // Only reset when already connected — avoid overwriting error/connecting state
   if (status.connectionState === 'connected') {
+    config.layout = refreshLocalScreens(config.deviceName)
+    saveConfig(config)
+    mainWindow?.webContents.send('layout:update', config.layout)
+    inputManager?.updateLayout(config.layout)
+
     setStatus({
       connectionState: 'disconnected',
       focusState: 'local',
@@ -203,6 +220,12 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  mainWindow.on('focus', () => {
+    if (process.platform === 'darwin') {
+      mainWindow?.webContents.send('permissions:update', checkMacPermissions())
+    }
+  })
 
   mainWindow.on('close', (event) => {
     if (process.platform === 'win32' && !isQuitting) {
@@ -291,38 +314,35 @@ function startWorkers(): void {
       const msg = buildInputForwardMessage(event)
       if (msg) networkManager.send(msg)
     },
-    onEdgeHit: (edge, targetScreenId, x, y) => {
+    onKvmSwitch: (payload) => {
       if (!networkManager?.isConnected()) return
-      const target = getScreenById(config.layout, targetScreenId)
-      if (!target || target.isLocal) {
-        setStatus({ focusState: 'local' })
-        inputManager?.setFocusLocal()
-        return
-      }
 
-      const entryEdge = getOppositeEdge(edge as 'left' | 'right' | 'top' | 'bottom')
-      inputManager?.setFocusRemote(targetScreenId, entryEdge)
-      setStatus({ focusState: 'remote' })
-      networkManager.send({
-        type: MessageType.FOCUS_SWITCH,
-        payload: { focus: 'remote', targetScreenId }
-      })
-      void x
-      void y
-    },
-    onRemoteEdgeHit: (edge, targetScreenId) => {
-      const target = getScreenById(config.layout, targetScreenId)
-      if (target?.isLocal) {
-        inputManager?.setFocusLocal()
+      if (payload.isLocal) {
         setStatus({ focusState: 'local' })
-        networkManager?.send({
+        networkManager.send({
           type: MessageType.FOCUS_SWITCH,
           payload: { focus: 'local', targetScreenId: config.layout.localScreenId }
         })
-      } else {
-        const entryEdge = getOppositeEdge(edge as 'left' | 'right' | 'top' | 'bottom')
-        inputManager?.setFocusRemote(targetScreenId, entryEdge)
+        return
       }
+
+      setStatus({ focusState: 'remote' })
+      networkManager.send({
+        type: MessageType.FOCUS_SWITCH,
+        payload: {
+          focus: 'remote',
+          targetScreenId: payload.targetScreenId,
+          cursorRelX: payload.relX,
+          cursorRelY: payload.relY,
+          targetW: payload.targetW,
+          targetH: payload.targetH
+        }
+      })
+      networkManager.send(buildMouseAbsMessage(payload))
+    },
+    onKvmMove: (payload) => {
+      if (status.focusState !== 'remote' || !networkManager?.isConnected()) return
+      networkManager.send(buildMouseAbsMessage(payload))
     },
     onFocusChanged: (focus) => {
       setStatus({ focusState: focus })
@@ -344,16 +364,57 @@ function startWorkers(): void {
   })
 }
 
+function refreshLayoutFromSystem(): void {
+  const next = refreshLocalScreens(config.deviceName, config.layout)
+  config = { ...config, layout: next }
+  saveConfig(config)
+  inputManager?.updateLayout(config.layout)
+  mainWindow?.webContents.send('layout:update', config.layout)
+  if (networkManager?.isConnected()) {
+    syncLayoutToPeer()
+  }
+}
+
+function extractPeerLocalScreens(peerLayout: LayoutConfig): Array<{
+  id: string
+  name: string
+  bounds: { x: number; y: number; w: number; h: number }
+  host?: string
+}> {
+  const ourLocalIds = new Set(buildLocalScreens(config.deviceName).map((s) => s.id))
+  return peerLayout.screens.filter((s) => s.id.startsWith('local-') && !ourLocalIds.has(s.id))
+}
+function resolveLocalScreenForCursor(
+  layout: LayoutConfig,
+  targetW?: number,
+  targetH?: number
+): ScreenConfig | undefined {
+  const locals = layout.screens.filter((s) => s.isLocal)
+  if (locals.length === 0) return undefined
+  if (targetW && targetH) {
+    const match = locals.find((s) => s.bounds.w === targetW && s.bounds.h === targetH)
+    if (match) return match
+  }
+  return locals[0]
+}
+
 function handleNetworkMessage(message: import('../shared/protocol').ProtocolMessage): void {
   switch (message.type) {
     case MessageType.SCREEN_INFO: {
-      const payload = message.payload as { screens: Array<{ id: string; name: string; bounds: { x: number; y: number; w: number; h: number } }> }
-      const remoteScreens = payload.screens.map((s) => ({
-        ...s,
-        bounds: s.bounds,
-        isLocal: false
-      }))
-      config.layout = mergeRemoteScreens(config.layout, remoteScreens, status.remotePeer?.host ?? '')
+      const payload = message.payload as {
+        screens: Array<{
+          id: string
+          name: string
+          bounds: { x: number; y: number; w: number; h: number }
+        }>
+      }
+      const remoteHost = status.remotePeer?.host ?? ''
+      config.layout = smartMergeRemoteScreens(
+        config.layout,
+        config.deviceName,
+        payload.screens,
+        remoteHost
+      )
       saveConfig(config)
       inputManager?.updateLayout(config.layout)
       mainWindow?.webContents.send('layout:update', config.layout)
@@ -361,16 +422,44 @@ function handleNetworkMessage(message: import('../shared/protocol').ProtocolMess
     }
     case MessageType.LAYOUT_SYNC: {
       const payload = message.payload as { layout: LayoutConfig }
-      config.layout = payload.layout
-      autoLinkAdjacentScreens(config.layout.screens)
-      saveConfig(config)
-      inputManager?.updateLayout(config.layout)
-      mainWindow?.webContents.send('layout:update', config.layout)
+      const remoteHost = status.remotePeer?.host ?? ''
+      const peerScreens = extractPeerLocalScreens(payload.layout)
+      if (peerScreens.length > 0) {
+        config.layout = smartMergeRemoteScreens(
+          config.layout,
+          config.deviceName,
+          peerScreens,
+          remoteHost
+        )
+        saveConfig(config)
+        inputManager?.updateLayout(config.layout)
+        mainWindow?.webContents.send('layout:update', config.layout)
+      }
       break
     }
     case MessageType.FOCUS_SWITCH: {
-      const payload = message.payload as { focus: 'local' | 'remote'; targetScreenId: string }
+      const payload = message.payload as {
+        focus: 'local' | 'remote'
+        targetScreenId: string
+        cursorRelX?: number
+        cursorRelY?: number
+        targetW?: number
+        targetH?: number
+      }
       if (payload.focus === 'remote') {
+        if (payload.cursorRelX !== undefined && payload.cursorRelY !== undefined) {
+          const screen = resolveLocalScreenForCursor(
+            config.layout,
+            payload.targetW,
+            payload.targetH
+          )
+          if (screen) {
+            inputManager?.injectMouseAbsolute(
+              screen.bounds.x + payload.cursorRelX,
+              screen.bounds.y + payload.cursorRelY
+            )
+          }
+        }
         setStatus({ focusState: 'local' })
       } else {
         inputManager?.setFocusLocal()
@@ -383,6 +472,26 @@ function handleNetworkMessage(message: import('../shared/protocol').ProtocolMess
       clipboardService?.handleRemoteClipboard(payload.text, payload.hash)
       break
     }
+    case MessageType.MOUSE_ABS: {
+      const payload = message.payload as {
+        relX: number
+        relY: number
+        targetW: number
+        targetH: number
+      }
+      const screen = resolveLocalScreenForCursor(
+        config.layout,
+        payload.targetW,
+        payload.targetH
+      )
+      if (screen) {
+        inputManager?.injectMouseAbsolute(
+          screen.bounds.x + payload.relX,
+          screen.bounds.y + payload.relY
+        )
+      }
+      break
+    }
     case MessageType.MOUSE_MOVE:
     case MessageType.MOUSE_BTN:
     case MessageType.KEY_DOWN:
@@ -393,15 +502,10 @@ function handleNetworkMessage(message: import('../shared/protocol').ProtocolMess
 }
 
 function syncLayoutToPeer(): void {
-  const screens = screen.getAllDisplays().map((display, index) => ({
-    id: `local-${display.id}`,
-    name: index === 0 ? config.deviceName : `${config.deviceName} (${index + 1})`,
-    bounds: {
-      x: display.bounds.x,
-      y: display.bounds.y,
-      w: display.bounds.width,
-      h: display.bounds.height
-    }
+  const screens = buildLocalScreens(config.deviceName).map(({ id, name, bounds }) => ({
+    id,
+    name,
+    bounds
   }))
 
   networkManager?.send({
@@ -417,6 +521,7 @@ function syncLayoutToPeer(): void {
 
 function disconnect(): void {
   networkManager?.disconnectPeer()
+  inputManager?.stopCapture()
   inputManager?.setFocusLocal()
   clipboardService?.detach()
   setStatus({
@@ -471,20 +576,11 @@ function registerIpc(): void {
     return config.layout
   })
 
-  ipcMain.handle('permissions:check', () => {
-    if (process.platform !== 'darwin') {
-      return { accessibility: true, inputMonitoring: true }
-    }
-    return {
-      accessibility: systemPreferences.isTrustedAccessibilityClient(false),
-      inputMonitoring: systemPreferences.isTrustedAccessibilityClient(false)
-    }
-  })
+  ipcMain.handle('permissions:check', () => checkMacPermissions())
 
-  ipcMain.handle('permissions:request-accessibility', () => {
-    if (process.platform !== 'darwin') return true
-    return systemPreferences.isTrustedAccessibilityClient(true)
-  })
+  ipcMain.handle('permissions:request-accessibility', () => openAccessibilitySettings())
+
+  ipcMain.handle('permissions:request-input-monitoring', () => openInputMonitoringSettings())
 
   ipcMain.handle('network:connect', (_e, host: string, port = DEFAULT_PORT) => {
     debugLog('main', 'network:connect', { host, port })
@@ -528,6 +624,12 @@ function registerIpc(): void {
     config.layout = createDefaultLayout(config.deviceName)
     saveConfig(config)
     inputManager?.updateLayout(config.layout)
+    mainWindow?.webContents.send('layout:update', config.layout)
+    return config.layout
+  })
+
+  ipcMain.handle('layout:sync-local', () => {
+    refreshLayoutFromSystem()
     return config.layout
   })
 }
@@ -537,6 +639,8 @@ app.whenReady().then(() => {
   appLog('main', 'App starting', { platform: process.platform, arch: process.arch })
 
   config = loadConfig()
+  config.layout = refreshLocalScreens(config.deviceName, config.layout)
+  saveConfig(config)
   status = initStatus()
   createWindow()
   createTray()
@@ -552,6 +656,10 @@ app.whenReady().then(() => {
   }
 
   broadcastStatus()
+
+  screen.on('display-added', refreshLayoutFromSystem)
+  screen.on('display-removed', refreshLayoutFromSystem)
+  screen.on('display-metrics-changed', refreshLayoutFromSystem)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

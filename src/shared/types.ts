@@ -5,7 +5,7 @@ export const CLIPBOARD_MAX_BYTES = 1024 * 1024
 export const HEARTBEAT_INTERVAL_MS = 5000
 export const CLIPBOARD_POLL_MS = 500
 export const CLIPBOARD_DEBOUNCE_MS = 300
-export const EDGE_THRESHOLD_PX = 2
+export const EDGE_THRESHOLD_PX = 5
 export const MOUSE_THROTTLE_MS = 8
 
 export type FocusState = 'local' | 'remote'
